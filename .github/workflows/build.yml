@@ -112,8 +112,32 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: go2rtc_freebsd_arm64, path: go2rtc }
 
+  # Docker Hub jobs log in with DOCKERHUB_USERNAME / DOCKERHUB_TOKEN.
+  # Skip them when those secrets are absent so a fork does not fail the build.
+  # GHCR publishes from docker-ghcr.yml instead.
+  dockerhub-secrets:
+    name: Check Docker Hub secrets
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - name: Detect Docker Hub credentials
+        id: check
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is unset; Docker Hub jobs will be skipped."
+          fi
+
   docker-master:
     name: Build docker master
+    needs: dockerhub-secrets
+    if: needs.dockerhub-secrets.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -171,6 +195,8 @@ jobs:
 
   docker-hardware:
     name: Build docker hardware
+    needs: dockerhub-secrets
+    if: needs.dockerhub-secrets.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -226,6 +252,8 @@ jobs:
 
   docker-rockchip:
     name: Build docker rockchip
+    needs: dockerhub-secrets
+    if: needs.dockerhub-secrets.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
