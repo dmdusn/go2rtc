@@ -1,0 +1,98 @@
+name: Sync upstream
+
+# Weekly fast-forward of master from bhamiltoncx/go2rtc when this branch has
+# no commits of its own. A push made with GITHUB_TOKEN does not start other
+# workflows, so a fast-forward dispatches Publish Docker image explicitly.
+# If the histories have diverged, master is left untouched and a merge pull
+# request is opened instead. Merging that PR is what rebuilds the image.
+#
+# Opening the pull request needs Settings → Actions → General →
+# "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  sync:
+    name: Sync bhamiltoncx/go2rtc
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: master
+
+      - name: Compare with upstream
+        id: sync
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/bhamiltoncx/go2rtc.git
+          git fetch upstream master
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git merge-base --is-ancestor upstream/master HEAD; then
+            echo "status=up-to-date" >> "$GITHUB_OUTPUT"
+            echo "master already contains bhamiltoncx/go2rtc master."
+            exit 0
+          fi
+
+          if git merge-base --is-ancestor HEAD upstream/master; then
+            git merge --ff-only upstream/master
+            git push origin HEAD:master
+            echo "status=fast-forwarded" >> "$GITHUB_OUTPUT"
+            echo "Fast-forwarded master to bhamiltoncx/go2rtc."
+            exit 0
+          fi
+
+          sha="$(git rev-parse --short=7 upstream/master)"
+          echo "status=diverged" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "master has diverged from upstream ${sha}. master was not changed."
+
+      - name: Open a pull request for a diverged upstream
+        if: steps.sync.outputs.status == 'diverged'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_SHA: ${{ steps.sync.outputs.sha }}
+        run: |
+          set -euo pipefail
+          branch="sync/upstream-${UPSTREAM_SHA}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch ${branch} already exists."
+            exit 0
+          fi
+          git checkout -B "$branch"
+          if ! git merge --no-edit upstream/master; then
+            git merge --abort || true
+            echo "Merge conflicts with bhamiltoncx/go2rtc. master was not changed."
+            exit 1
+          fi
+          git push origin "$branch"
+          existing="$(gh pr list --head "$branch" --base master --state open --json number --jq '.[0].number')"
+          if [ -n "$existing" ]; then
+            echo "Pull request #${existing} is already open."
+            exit 0
+          fi
+          gh pr create \
+            --base master \
+            --head "$branch" \
+            --title "Sync upstream bhamiltoncx/go2rtc" \
+            --body "Weekly sync from https://github.com/bhamiltoncx/go2rtc (${UPSTREAM_SHA}). Local master has its own commits, so this is a merge pull request rather than a fast-forward. Merging it pushes to master and rebuilds ghcr.io/${{ github.repository }}."
+
+      - name: Rebuild the GHCR image
+        if: steps.sync.outputs.status == 'fast-forwarded'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run docker-ghcr.yml --ref master
