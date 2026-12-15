@@ -221,7 +221,8 @@ fi
 
 git fetch upstream master
 git fetch origin master
-git fetch origin "${BRANCH}" || true
+# The sync branch does not exist until the first week that needs a pull request.
+git fetch origin "${BRANCH}" 2>/dev/null || true
 git checkout -B master origin/master
 
 up_full="$(git rev-parse upstream/master)"
