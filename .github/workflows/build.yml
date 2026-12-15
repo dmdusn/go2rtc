@@ -128,6 +128,11 @@ jobs:
 
   docker-master:
     name: Build docker master
+    # This fork publishes ghcr.io/dmdusn/go2rtc from docker-ghcr.yml
+    # (provenance off, so older Unraid can pull it). These jobs push
+    # another image to that same name, so they run only when this
+    # repository is not a fork.
+    if: github.event.repository.fork == false
     permissions:
       contents: read
       packages: write
@@ -189,6 +194,11 @@ jobs:
 
   docker-hardware:
     name: Build docker hardware
+    # This fork publishes ghcr.io/dmdusn/go2rtc from docker-ghcr.yml
+    # (provenance off, so older Unraid can pull it). These jobs push
+    # another image to that same name, so they run only when this
+    # repository is not a fork.
+    if: github.event.repository.fork == false
     permissions:
       contents: read
       packages: write
@@ -247,6 +257,11 @@ jobs:
 
   docker-rockchip:
     name: Build docker rockchip
+    # This fork publishes ghcr.io/dmdusn/go2rtc from docker-ghcr.yml
+    # (provenance off, so older Unraid can pull it). These jobs push
+    # another image to that same name, so they run only when this
+    # repository is not a fork.
+    if: github.event.repository.fork == false
     permissions:
       contents: read
       packages: write

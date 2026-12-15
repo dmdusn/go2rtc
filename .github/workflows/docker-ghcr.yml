@@ -1,0 +1,104 @@
+name: Publish Docker image
+
+# Pushes ghcr.io/<owner>/go2rtc from docker/Dockerfile.
+# Tags: latest on the default branch, and the 7-character commit SHA.
+# Auth is GITHUB_TOKEN only. Do not add Docker Hub credentials here.
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  docker:
+    name: Build and push GHCR image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=false
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+            type=sha,format=short,prefix=
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # docker/Dockerfile already matches upstream go2rtc:
+      # /usr/local/bin/go2rtc, VOLUME /config, tini entrypoint,
+      # CMD go2rtc -config /config/go2rtc.yaml.
+      # The Go build cross-compiles; arm64 only emulates the Alpine apk step.
+      # Provenance attestations are omitted so older Unraid Docker can pull the index.
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      # New GHCR packages are private. This makes a public-repo package pullable
+      # by the Unraid template. GITHUB_TOKEN cannot always change visibility;
+      # the package settings page is the fallback and must not fail the publish.
+      - name: Make package public
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          name="$(printf '%s' '${{ github.event.repository.name }}' | tr '[:upper:]' '[:lower:]')"
+          for _ in 1 2 3 4 5 6; do
+            if gh api --method PUT \
+                -H "Accept: application/vnd.github+json" \
+                "/user/packages/container/${name}/visibility" \
+                -f visibility=public; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Could not mark ghcr.io/${{ github.repository }} public."
+          echo "Set it to Public once: https://github.com/${{ github.repository }}/pkgs/container/${name}"
+          exit 1
+
+      - name: Job summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Image"
+            echo
+            echo '```'
+            printf '%s\n' "$TAGS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

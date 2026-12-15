@@ -1,0 +1,52 @@
+name: Sync upstream
+
+# Weekly check against https://github.com/bhamiltoncx/go2rtc.
+# The steps live in .github/sync-upstream.sh so they can be read in one place.
+#
+# Most weeks master already contains upstream and the job does nothing.
+# A push made with GITHUB_TOKEN does not start other workflows, so a
+# fast-forward (only when master has no commits of its own) starts
+# Publish Docker image itself.
+#
+# When master has its own commits and upstream has moved:
+#   - a clean merge updates one pull request, branch sync/upstream.
+#     Merging it (Create a merge commit) updates master and rebuilds the image.
+#   - a conflict turns that same pull request into a draft note listing
+#     the files. Master is not changed and the image is not rebuilt.
+#     The job stays green. The open pull request is what to look at.
+#
+# Needs Settings → Actions → General →
+# "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  schedule:
+    # 06:00 UTC Monday, which is Sunday evening in the United States.
+    # GitHub sometimes starts a scheduled job later than this clock time.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync bhamiltoncx/go2rtc
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: master
+
+      - name: Sync or open one pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/sync-upstream.sh
