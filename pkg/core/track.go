@@ -223,10 +223,10 @@ func (s *Sender) Start() {
 	// fmt.Printf("[SENDER] Sender %d started\n", s.id)
 
 	var codecHandler CodecHandler
-	if receiver, ok := s.parent.owner.(*Receiver); ok {
-		if receiver.codecHandler != nil {
+	// a sender that isn't bound to a receiver has no codec handler
+	if s.parent != nil {
+		if receiver, ok := s.parent.owner.(*Receiver); ok && receiver.codecHandler != nil {
 			codecHandler = receiver.codecHandler
-			// fmt.Printf("[SENDER] Sender %d using codec handler from Receiver %d\n", s.id, receiver.id)
 		}
 	}
 

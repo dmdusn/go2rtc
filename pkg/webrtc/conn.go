@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
@@ -23,8 +24,11 @@ type Conn struct {
 
 	pc *webrtc.PeerConnection
 
-	offer  string
-	closed core.Waiter
+	offer    string
+	closed   core.Waiter
+	rtcpOnce sync.Once
+
+	receiverMu sync.Mutex
 }
 
 func NewConn(pc *webrtc.PeerConnection) *Conn {
@@ -77,7 +81,7 @@ func NewConn(pc *webrtc.PeerConnection) *Conn {
 			return
 		}
 
-		track, err := c.receiverFor(media, codec)
+		track, err := c.GetTrack(media, codec)
 		if err != nil {
 			return
 		}
@@ -205,6 +209,15 @@ func NewConn(pc *webrtc.PeerConnection) *Conn {
 
 		switch state {
 		case webrtc.PeerConnectionStateConnected:
+			// Pion's NACK responder runs while RTCP is read. Without this,
+			// receivers request missing RTP packets but never receive repairs.
+			// Start only once; an ICE transition must not add competing readers.
+			// The same reader passes PLI/FIR to the source of the track.
+			c.rtcpOnce.Do(func() {
+				for _, sender := range pc.GetSenders() {
+					go readRTCP(sender)
+				}
+			})
 			for _, sender := range c.Senders {
 				sender.Start()
 			}
@@ -252,33 +265,6 @@ func (c *Conn) getTranseiver(mid string) *webrtc.RTPTransceiver {
 	return nil
 }
 
-// receiverFor returns the receiver that should carry a remote track.
-//
-// A consumer that dials this connection calls GetTrack before any track has
-// arrived (nest, for example, returns from Dial right after SetAnswer). It
-// picks a codec entry from the SDP answer - for H264 the first of several
-// payload types - and gets a receiver bound to that pointer. When the remote
-// side then sends on a different payload type, getMediaCodec resolves to a
-// different *Codec and a plain GetTrack would create a second receiver, leaving
-// the consumer attached to one that never receives a packet. Reuse the idle
-// receiver for the same media and codec name instead, and point its codec at
-// the one actually in use.
-func (c *Conn) receiverFor(media *core.Media, codec *core.Codec) (*core.Receiver, error) {
-	for _, receiver := range c.Receivers {
-		if receiver.Codec == codec {
-			return receiver, nil
-		}
-	}
-	for _, receiver := range c.Receivers {
-		if receiver.Media == media && receiver.Packets == 0 &&
-			receiver.Codec != nil && receiver.Codec.Name == codec.Name {
-			receiver.Codec = codec
-			return receiver, nil
-		}
-	}
-	return c.GetTrack(media, codec)
-}
-
 func (c *Conn) getMediaCodec(remote *webrtc.TrackRemote) (*core.Media, *core.Codec) {
 	for _, tr := range c.pc.GetTransceivers() {
 		// search Transeiver for this TrackRemote
@@ -300,6 +286,11 @@ func (c *Conn) getMediaCodec(remote *webrtc.TrackRemote) (*core.Media, *core.Cod
 				return media, codec
 			}
 		}
+	}
+
+	// consumer can get unknown track after renegotiation, skip it instead of crashing
+	if c.Mode == core.ModePassiveConsumer {
+		return nil, nil
 	}
 
 	// fix moment when core.ModePassiveProducer or core.ModeActiveProducer

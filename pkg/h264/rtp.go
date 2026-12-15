@@ -21,11 +21,8 @@ func RTPDepay(codec *core.Codec, handler core.HandlerFunc) core.HandlerFunc {
 
 	buf := make([]byte, 0, 512*1024) // 512K
 
-	// pion's depacketizer appends every FU-A fragment to its buffer whether or
-	// not it saw the start bit, so a consumer that attaches mid-NAL (or loses
-	// the start fragment) would get a synthesized NAL header stapled onto the
-	// tail of a slice. Track fragment state and drop such tails ourselves.
-	inFragment := false
+	var inFU bool       // an unfinished FU-A NAL unit is being assembled
+	var fuSeqNum uint16 // sequence number of the last FU-A fragment
 
 	// RTP over WebRTC is lossy. A packet missing from the middle of a
 	// fragmented IDR leaves a NAL with a hole in it; a decoder renders what it
@@ -45,7 +42,7 @@ func RTPDepay(codec *core.Codec, handler core.HandlerFunc) core.HandlerFunc {
 
 		if haveSeq && packet.SequenceNumber != lastSeq+1 {
 			depack = &codecs.H264Packet{IsAVC: true}
-			inFragment = false
+			inFU = false
 			buf = buf[:0]
 			waitKeyframe = true
 		}
@@ -54,22 +51,38 @@ func RTPDepay(codec *core.Codec, handler core.HandlerFunc) core.HandlerFunc {
 
 		//log.Printf("[RTP] codec: %s, nalu: %2d, size: %6d, ts: %10d, pt: %2d, ssrc: %d, seq: %d, %v", codec.Name, packet.Payload[0]&0x1F, len(packet.Payload), packet.Timestamp, packet.PayloadType, packet.SSRC, packet.SequenceNumber, packet.Marker)
 
-		if len(packet.Payload) >= 2 && packet.Payload[0]&0x1F == NALUTypeFUA {
-			start := packet.Payload[1]&0x80 != 0
-			end := packet.Payload[1]&0x40 != 0
-			switch {
-			case start:
-				if inFragment {
-					// previous fragment set never finished: discard its partial data
-					depack = &codecs.H264Packet{IsAVC: true}
-				}
-			case !inFragment:
-				return // tail of a NAL whose start we never saw
-			}
-			inFragment = !end
+		data := packet.Payload
+
+		// FU-A packets have a two-byte header and NAL unit type 28.
+		isFU := len(data) >= 2 && data[0]&0x1F == fuaNALUType
+
+		// Drop an unfinished FU-A if:
+		// - a different NAL unit arrives;
+		// - a new FU-A starts (Start bit, 0x80);
+		// - an RTP fragment is lost or arrives out of order.
+		if inFU && (!isFU || data[1]&0x80 != 0 || packet.SequenceNumber != fuSeqNum+1) {
+			// Recreate the depacketizer to discard Pion's internal FU-A buffer.
+			depack = &codecs.H264Packet{IsAVC: true}
+			buf = buf[:0]
+			inFU = false
 		}
 
-		payload, err := depack.Unmarshal(packet.Payload)
+		if isFU {
+			// Pion doesn't check the Start bit and may produce a headless IDR
+			// when a consumer joins the stream in the middle of a NAL unit.
+			// Ignore continuation and end fragments until a start fragment arrives.
+			if !inFU && data[1]&0x80 == 0 {
+				buf = buf[:0]
+				return
+			}
+
+			// Keep the FU-A active until the End bit (0x40) is set.
+			inFU = data[1]&0x40 == 0
+			fuSeqNum = packet.SequenceNumber
+		}
+
+		// Let Pion assemble FU-A fragments and convert NAL units to AVC.
+		payload, err := depack.Unmarshal(data)
 		if len(payload) == 0 || err != nil {
 			return
 		}
@@ -104,10 +117,13 @@ func RTPDepay(codec *core.Codec, handler core.HandlerFunc) core.HandlerFunc {
 					buf = append(buf, ps...)
 				case NALUTypeSEI, NALUTypeAUD:
 					// fix ffmpeg with transcoding first frame
-					i := int(4 + binary.BigEndian.Uint32(payload))
+					i := annexb.AVCCNALUSize(payload)
+					if i == 0 {
+						return
+					}
 
 					// check if only one NAL (fix ffmpeg transcoding for Reolink RLC-510A)
-					if i == len(payload) {
+					if i >= len(payload) {
 						return
 					}
 

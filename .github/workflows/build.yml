@@ -15,137 +15,135 @@ jobs:
     env: { CGO_ENABLED: 0 }
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v5
-        with: { go-version: '1.25' }
+        uses: actions/setup-go@v7
+        with: { go-version: '1.27' }
 
       - name: Build go2rtc_win64
         env: { GOOS: windows, GOARCH: amd64 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_win64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_win64, path: go2rtc.exe }
 
       - name: Build go2rtc_win32
         env: { GOOS: windows, GOARCH: 386 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_win32
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_win32, path: go2rtc.exe }
 
       - name: Build go2rtc_win_arm64
         env: { GOOS: windows, GOARCH: arm64 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_win_arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_win_arm64, path: go2rtc.exe }
 
       - name: Build go2rtc_linux_amd64
         env: { GOOS: linux, GOARCH: amd64 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_linux_amd64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_linux_amd64, path: go2rtc }
 
       - name: Build go2rtc_linux_i386
         env: { GOOS: linux, GOARCH: 386 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_linux_i386
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_linux_i386, path: go2rtc }
 
       - name: Build go2rtc_linux_arm64
         env: { GOOS: linux, GOARCH: arm64 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_linux_arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_linux_arm64, path: go2rtc }
 
       - name: Build go2rtc_linux_arm
         env: { GOOS: linux, GOARCH: arm, GOARM: 7 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_linux_arm
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_linux_arm, path: go2rtc }
 
       - name: Build go2rtc_linux_armv6
         env: { GOOS: linux, GOARCH: arm, GOARM: 6 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_linux_armv6
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_linux_armv6, path: go2rtc }
 
       - name: Build go2rtc_linux_mipsel
         env: { GOOS: linux, GOARCH: mipsle }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_linux_mipsel
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_linux_mipsel, path: go2rtc }
+
+      - name: Build go2rtc_linux_riscv64
+        env: { GOOS: linux, GOARCH: riscv64 }
+        run: go build -ldflags "-s -w" -trimpath
+      - name: Upload go2rtc_linux_riscv64
+        uses: actions/upload-artifact@v7
+        with: { name: go2rtc_linux_riscv64, path: go2rtc }
 
       - name: Build go2rtc_mac_amd64
         env: { GOOS: darwin, GOARCH: amd64 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_mac_amd64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_mac_amd64, path: go2rtc }
 
       - name: Build go2rtc_mac_arm64
         env: { GOOS: darwin, GOARCH: arm64 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_mac_arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_mac_arm64, path: go2rtc }
 
       - name: Build go2rtc_freebsd_amd64
         env: { GOOS: freebsd, GOARCH: amd64 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_freebsd_amd64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_freebsd_amd64, path: go2rtc }
 
       - name: Build go2rtc_freebsd_arm64
         env: { GOOS: freebsd, GOARCH: arm64 }
         run: go build -ldflags "-s -w" -trimpath
       - name: Upload go2rtc_freebsd_arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: go2rtc_freebsd_arm64, path: go2rtc }
 
-  # Docker Hub jobs log in with DOCKERHUB_USERNAME / DOCKERHUB_TOKEN.
-  # Skip them when those secrets are absent so a fork does not fail the build.
-  # GHCR publishes from docker-ghcr.yml instead.
-  dockerhub-secrets:
-    name: Check Docker Hub secrets
-    runs-on: ubuntu-latest
-    outputs:
-      enabled: ${{ steps.check.outputs.enabled }}
-    steps:
-      - name: Detect Docker Hub credentials
-        id: check
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is unset; Docker Hub jobs will be skipped."
-          fi
+      - name: Build go2rtc_freebsd_riscv64
+        env: { GOOS: freebsd, GOARCH: riscv64 }
+        run: go build -ldflags "-s -w" -trimpath
+      - name: Upload go2rtc_freebsd_riscv64
+        uses: actions/upload-artifact@v7
+        with: { name: go2rtc_freebsd_riscv64, path: go2rtc }
 
   docker-master:
     name: Build docker master
-    needs: dockerhub-secrets
-    if: needs.dockerhub-secrets.outputs.enabled == 'true'
+    # This fork publishes ghcr.io/dmdusn/go2rtc from docker-ghcr.yml
+    # (provenance off, so older Unraid can pull it). These jobs push
+    # another image to that same name, so they run only when this
+    # repository is not a fork.
+    if: github.event.repository.fork == false
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Docker meta
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: |
             name=${{ github.repository }},enable=${{ github.event.repository.fork == false }}
@@ -156,28 +154,28 @@ jobs:
             type=match,pattern=v(.*),group=1
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to DockerHub
         if: github.event_name == 'push' && github.event.repository.fork == false
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GitHub Container Registry
         if: github.event_name == 'push'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/Dockerfile
@@ -186,7 +184,8 @@ jobs:
             linux/386
             linux/arm/v6
             linux/arm/v7
-            linux/arm64/v8
+            linux/arm64
+            linux/riscv64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -195,16 +194,22 @@ jobs:
 
   docker-hardware:
     name: Build docker hardware
-    needs: dockerhub-secrets
-    if: needs.dockerhub-secrets.outputs.enabled == 'true'
+    # This fork publishes ghcr.io/dmdusn/go2rtc from docker-ghcr.yml
+    # (provenance off, so older Unraid can pull it). These jobs push
+    # another image to that same name, so they run only when this
+    # repository is not a fork.
+    if: github.event.repository.fork == false
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Docker meta
         id: meta-hw
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: |
             name=${{ github.repository }},enable=${{ github.event.repository.fork == false }}
@@ -218,28 +223,28 @@ jobs:
             type=match,pattern=v(.*),group=1
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to DockerHub
         if: github.event_name == 'push' && github.event.repository.fork == false
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GitHub Container Registry
         if: github.event_name == 'push'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/hardware.Dockerfile
@@ -252,16 +257,22 @@ jobs:
 
   docker-rockchip:
     name: Build docker rockchip
-    needs: dockerhub-secrets
-    if: needs.dockerhub-secrets.outputs.enabled == 'true'
+    # This fork publishes ghcr.io/dmdusn/go2rtc from docker-ghcr.yml
+    # (provenance off, so older Unraid can pull it). These jobs push
+    # another image to that same name, so they run only when this
+    # repository is not a fork.
+    if: github.event.repository.fork == false
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Docker meta
         id: meta-rk
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: |
             name=${{ github.repository }},enable=${{ github.event.repository.fork == false }}
@@ -275,28 +286,28 @@ jobs:
             type=match,pattern=v(.*),group=1
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to DockerHub
         if: github.event_name == 'push' && github.event.repository.fork == false
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GitHub Container Registry
         if: github.event_name == 'push'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/rockchip.Dockerfile

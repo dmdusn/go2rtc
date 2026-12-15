@@ -1,10 +1,12 @@
 package mjpeg
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +39,9 @@ func Init() {
 
 var log zerolog.Logger
 
+const keyframeTimeout = 15 * time.Second
+
+// noinspection DuplicatedCode
 func handlerKeyframe(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	stream, _ := streams.GetOrPatch(query)
@@ -49,10 +54,10 @@ func handlerKeyframe(w http.ResponseWriter, r *http.Request) {
 
 	if s := query.Get("cache"); s != "" {
 		if timeout, err := time.ParseDuration(s); err == nil {
-			src := query.Get("src")
+			key := cacheKey(query)
 
 			cacheMu.Lock()
-			entry, found := cache[src]
+			entry, found := cache[key]
 			cacheMu.Unlock()
 
 			if found && time.Since(entry.timestamp) < timeout {
@@ -67,9 +72,9 @@ func handlerKeyframe(w http.ResponseWriter, r *http.Request) {
 				entry = cacheEntry{payload: b, timestamp: time.Now()}
 				cacheMu.Lock()
 				if cache == nil {
-					cache = map[string]cacheEntry{src: entry}
+					cache = map[string]cacheEntry{key: entry}
 				} else {
-					cache[src] = entry
+					cache[key] = entry
 				}
 				cacheMu.Unlock()
 			}()
@@ -84,11 +89,27 @@ func handlerKeyframe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx := r.Context() // handle when the client drops the connection
+
+	if timeout := core.ParseDuration(query.Get("timeout"), keyframeTimeout); timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
+	go func() {
+		<-ctx.Done()
+		stream.RemoveConsumer(cons)
+	}()
+
 	once := &core.OnceBuffer{} // init and first frame
 	_, _ = cons.WriteTo(once)
 	b = once.Buffer()
 
-	stream.RemoveConsumer(cons)
+	if len(b) == 0 {
+		http.Error(w, "can't get frame", http.StatusInternalServerError)
+		return
+	}
 
 	switch cons.CodecName() {
 	case core.CodecH264, core.CodecH265:
@@ -134,6 +155,17 @@ func annexbSummary(b []byte) string {
 
 var cache map[string]cacheEntry
 var cacheMu sync.Mutex
+
+func cacheKey(query url.Values) string {
+	params := make(url.Values, 6)
+	for k, v := range query {
+		switch k {
+		case "src", "width", "w", "height", "h", "rotate":
+			params[k] = v
+		}
+	}
+	return params.Encode()
+}
 
 // cacheEntry represents a cached keyframe with its timestamp
 type cacheEntry struct {
